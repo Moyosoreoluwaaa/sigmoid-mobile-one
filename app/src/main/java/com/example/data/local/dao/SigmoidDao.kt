@@ -42,6 +42,15 @@ interface SigmoidDao {
     @Query("UPDATE submissions SET stateIndex = :stateIndex WHERE id = :submissionId")
     suspend fun updateSubmissionState(submissionId: Int, stateIndex: Int)
 
+    @Query("SELECT * FROM users WHERE uid = :uid LIMIT 1")
+    fun getUserByUid(uid: String): Flow<com.example.data.local.entity.UserEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUser(user: com.example.data.local.entity.UserEntity)
+
+    @Query("DELETE FROM users WHERE uid = :uid")
+    suspend fun deleteUserByUid(uid: String)
+
     @Query("DELETE FROM markets")
     suspend fun deleteAllMarkets()
 }

@@ -110,12 +110,96 @@ class SigmoidViewModel(
     private val _wizardDraft = MutableStateFlow(WizardDraft())
     val wizardDraft = _wizardDraft.asStateFlow()
 
-    // Theme state
-    private val _isDarkTheme = MutableStateFlow<Boolean?>(null)
-    val isDarkTheme = _isDarkTheme.asStateFlow()
+    // Observe session and dark theme dynamically from repository (DataStore + Room SSOT)
+    val userSession: StateFlow<com.example.data.local.datastore.UserSession> = getMarketsUseCase.repository.observeSession()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            com.example.data.local.datastore.UserSession("", "", "Guest User", "@guest", "", 0, false)
+        )
+
+    val isDarkTheme: StateFlow<Boolean?> = getMarketsUseCase.repository.observeDarkThemePref()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun toggleTheme(currentDark: Boolean) {
-        _isDarkTheme.value = !currentDark
+        viewModelScope.launch {
+            getMarketsUseCase.repository.setDarkThemePref(!currentDark)
+        }
+    }
+
+    // Auth Loading and Error States
+    private val _authLoading = MutableStateFlow(false)
+    val authLoading = _authLoading.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError = _authError.asStateFlow()
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun login(email: String, password: String) {
+        viewModelScope.launch {
+            _authLoading.value = true
+            _authError.value = null
+            val result = getMarketsUseCase.repository.authenticateWithEmail(email, password, isSignUp = false)
+            _authLoading.value = false
+            if (result.isSuccess) {
+                showToast("Welcome back, ${result.getOrNull()?.name}!")
+            } else {
+                _authError.value = result.exceptionOrNull()?.message ?: "Authentication failed."
+                showToast("Login failed.")
+            }
+        }
+    }
+
+    fun signup(email: String, password: String, name: String, handle: String) {
+        viewModelScope.launch {
+            _authLoading.value = true
+            _authError.value = null
+            val result = getMarketsUseCase.repository.authenticateWithEmail(email, password, isSignUp = true, name = name, handle = handle)
+            _authLoading.value = false
+            if (result.isSuccess) {
+                showToast("Account successfully created!")
+            } else {
+                _authError.value = result.exceptionOrNull()?.message ?: "Sign up failed."
+                showToast("Registration failed.")
+            }
+        }
+    }
+
+    fun loginWithGoogle() {
+        viewModelScope.launch {
+            _authLoading.value = true
+            _authError.value = null
+            // Google Sign In Mock Token
+            val mockToken = "google_token_${System.currentTimeMillis()}"
+            val result = getMarketsUseCase.repository.authenticateWithGoogle(mockToken, "google.user@gmail.com", "Google Predictor")
+            _authLoading.value = false
+            if (result.isSuccess) {
+                showToast("Successfully signed in with Google!")
+            } else {
+                _authError.value = result.exceptionOrNull()?.message ?: "Google Sign-In failed."
+                showToast("Google authentication failed.")
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            getMarketsUseCase.repository.logout()
+            showToast("Successfully signed out.")
+        }
+    }
+
+    fun updateProfile(name: String, handle: String) {
+        viewModelScope.launch {
+            val session = userSession.value
+            if (session.isLoggedIn) {
+                getMarketsUseCase.repository.updateProfile(session.uid, name, handle)
+                showToast("Profile successfully updated!")
+            }
+        }
     }
 
     // Toast/Notification flow
@@ -140,7 +224,7 @@ class SigmoidViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val userProfile: StateFlow<UserProfile> = getUserProfileUseCase()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile("Emeka Okafor", "@emeka", 72, listOf(55, 62, 58, 72, 72), listOf("Apr", "May", "Jun", "Jul", "Today")))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile("", "", 0, emptyList(), emptyList()))
 
     // Dynamically computed comments for the currently selected market
     val activeMarketComments: StateFlow<List<Comment>> = _selectedMarketId
@@ -384,11 +468,12 @@ class SigmoidViewModel(
             )
             castVoteUseCase(vote)
 
+            val session = userSession.value
             val comment = Comment(
                 marketId = marketId,
-                user = "Emeka Okafor",
-                handle = "@emeka",
-                avatar = "https://api.dicebear.com/7.x/adventurer/svg?seed=Emeka",
+                user = if (session.isLoggedIn) session.name else "Anonymous Predictor",
+                handle = if (session.isLoggedIn) session.handle else "@guest",
+                avatar = if (session.isLoggedIn) session.avatar else "https://api.dicebear.com/7.x/adventurer/svg?seed=guest",
                 voted = optionText,
                 time = "Just now",
                 text = reasoning.ifBlank { "Placed forecast vote." }

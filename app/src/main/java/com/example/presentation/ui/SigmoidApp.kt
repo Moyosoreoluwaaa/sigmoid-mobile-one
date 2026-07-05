@@ -66,6 +66,7 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
     val markets by viewModel.markets.collectAsStateWithLifecycle()
+    val userSession by viewModel.userSession.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     val navController = rememberNavController()
@@ -161,8 +162,9 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
     val isProfile = currentDestination?.hasRoute<ProfileRoute>() == true
     val isSubmissionStatus = currentDestination?.hasRoute<SubmissionStatusRoute>() == true
     val isAllPredictions = currentDestination?.hasRoute<AllPredictionsRoute>() == true
+    val isAuth = currentDestination?.hasRoute<AuthRoute>() == true
 
-    if (isExplore || isProfile || isSubmissionStatus) {
+    if (isExplore || isProfile || isSubmissionStatus || isAuth) {
         BackHandler {
             viewModel.navigateTo(Tab.Home)
         }
@@ -172,7 +174,8 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (isMarketDetail) {
+            if (!isAuth) {
+                if (isMarketDetail) {
                 val currentMarketId = navBackStackEntry?.toRoute<MarketDetailRoute>()?.marketId
                 val market = currentMarketId?.let { id -> markets.find { it.id == id } }
                 TopAppBar(
@@ -246,6 +249,36 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                if (!userSession.isLoggedIn) {
+                                    IconButton(
+                                        onClick = { navController.navigate(AuthRoute) },
+                                        modifier = Modifier.testTag("nav_to_auth_btn_home")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Login,
+                                            contentDescription = "Sign In",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 8.dp)
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            .clickable { viewModel.navigateTo(Tab.Profile) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = userSession.name.take(1).uppercase(),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -292,6 +325,36 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
                                         contentDescription = "Sync & Network Settings",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                                if (!userSession.isLoggedIn) {
+                                    IconButton(
+                                        onClick = { navController.navigate(AuthRoute) },
+                                        modifier = Modifier.testTag("nav_to_auth_btn_explore")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Login,
+                                            contentDescription = "Sign In",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 8.dp)
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            .clickable { viewModel.navigateTo(Tab.Profile) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = userSession.name.take(1).uppercase(),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
@@ -382,10 +445,11 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
                         )
                     }
                 }
+              }
             }
         },
         bottomBar = {
-            if (!isMarketDetail && !isAllPredictions) {
+            if (!isMarketDetail && !isAllPredictions && !isAuth) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 8.dp,
@@ -458,7 +522,7 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
             }
         },
         floatingActionButton = {
-            if (!isMarketDetail) {
+            if (!isMarketDetail && !isAuth) {
                 FloatingActionButton(
                     onClick = {
                         viewModel.startWizard()
@@ -534,7 +598,8 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
                         viewModel = viewModel,
                         onMarketClick = { marketId -> navController.navigate(MarketDetailRoute(marketId)) },
                         onNavigateToSubmissionStatus = { navController.navigate(SubmissionStatusRoute) },
-                        onNavigateToAllPredictions = { navController.navigate(AllPredictionsRoute) }
+                        onNavigateToAllPredictions = { navController.navigate(AllPredictionsRoute) },
+                        onNavigateToAuth = { navController.navigate(AuthRoute) }
                     )
                 }
                 composable<SubmissionStatusRoute> {
@@ -559,6 +624,14 @@ fun SigmoidApp(viewModel: SigmoidViewModel) {
                         marketId = route.marketId,
                         viewModel = viewModel,
                         onVoteClick = { showVoteDialogMarketId = it }
+                    )
+                }
+                composable<AuthRoute> {
+                    AuthScreen(
+                        viewModel = viewModel,
+                        onBackToGuest = {
+                            navController.popBackStack()
+                        }
                     )
                 }
             }

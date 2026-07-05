@@ -38,6 +38,20 @@ class Converters {
     }
 
     @TypeConverter
+    fun fromIntList(list: List<Int>): String {
+        val type = Types.newParameterizedType(List::class.java, Int::class.javaObjectType)
+        val adapter = moshi.adapter<List<Int>>(type)
+        return adapter.toJson(list)
+    }
+
+    @TypeConverter
+    fun toIntList(listJson: String): List<Int> {
+        val type = Types.newParameterizedType(List::class.java, Int::class.javaObjectType)
+        val adapter = moshi.adapter<List<Int>>(type)
+        return adapter.fromJson(listJson) ?: emptyList()
+    }
+
+    @TypeConverter
     fun fromSeriesMap(map: Map<String, List<Int>>): String {
         val type = Types.newParameterizedType(
             Map::class.java,

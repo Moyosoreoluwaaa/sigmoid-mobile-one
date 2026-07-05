@@ -10,15 +10,17 @@ import com.example.data.local.entity.CommentEntity
 import com.example.data.local.entity.MarketEntity
 import com.example.data.local.entity.SubmissionEntity
 import com.example.data.local.entity.VoteEntity
+import com.example.data.local.entity.UserEntity
 
 @Database(
     entities = [
         MarketEntity::class,
         VoteEntity::class,
         CommentEntity::class,
-        SubmissionEntity::class
+        SubmissionEntity::class,
+        UserEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

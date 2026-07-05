@@ -33,9 +33,10 @@ class MainActivity : ComponentActivity() {
         // 1. Initialize local SQLite Database and DAOs via Room
         val database = AppDatabase.getDatabase(this)
         val sigmoidDao = database.sigmoidDao()
+        val dataStoreManager = com.example.data.local.datastore.DataStoreManager(this)
 
         // 2. Construct Clean Architecture Repository Implementation
-        val repository = SigmoidRepositoryImpl(sigmoidDao)
+        val repository = SigmoidRepositoryImpl(sigmoidDao, dataStoreManager)
 
         // 3. Construct Domain Use Cases
         val getMarketsUseCase = GetMarketsUseCase(repository)

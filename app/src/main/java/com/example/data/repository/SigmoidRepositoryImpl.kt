@@ -5,6 +5,9 @@ import com.example.data.local.entity.CommentEntity
 import com.example.data.local.entity.MarketEntity
 import com.example.data.local.entity.SubmissionEntity
 import com.example.data.local.entity.VoteEntity
+import com.example.data.local.entity.UserEntity
+import com.example.data.local.datastore.DataStoreManager
+import com.example.data.local.datastore.UserSession
 import com.example.data.remote.SimulatedSigmoidApiService
 import com.example.domain.model.Comment
 import com.example.domain.model.Market
@@ -17,8 +20,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.delay
 
-class SigmoidRepositoryImpl(private val sigmoidDao: SigmoidDao) : SigmoidRepository {
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class SigmoidRepositoryImpl(
+    private val sigmoidDao: SigmoidDao,
+    private val dataStoreManager: DataStoreManager
+) : SigmoidRepository {
 
     override fun getMarkets(): Flow<List<Market>> {
         return sigmoidDao.getAllMarkets().map { entities ->
@@ -51,16 +60,173 @@ class SigmoidRepositoryImpl(private val sigmoidDao: SigmoidDao) : SigmoidReposit
     }
 
     override fun getUserProfile(): Flow<UserProfile> {
-        // Return a static profile flow but could be extended to read from a local user table.
-        return flowOf(
-            UserProfile(
-                name = "Emeka Okafor",
-                handle = "@emeka",
-                accuracy = 72,
-                historyValues = listOf(55, 62, 58, 72, 72),
+        // Dynamically build user profile from active session or local database user entity (SSOT)
+        return dataStoreManager.userSessionFlow.flatMapLatest { session ->
+            if (session.isLoggedIn) {
+                sigmoidDao.getUserByUid(session.uid).map { cachedUser ->
+                    if (cachedUser != null) {
+                        cachedUser.toDomain()
+                    } else {
+                        UserProfile(
+                            name = session.name,
+                            handle = session.handle,
+                            accuracy = session.accuracy,
+                            historyValues = listOf(50, 55, 60, 68, session.accuracy),
+                            historyMonths = listOf("Apr", "May", "Jun", "Jul", "Today")
+                        )
+                    }
+                }
+            } else {
+                flowOf(
+                    UserProfile(
+                        name = "",
+                        handle = "",
+                        accuracy = 0,
+                        historyValues = emptyList(),
+                        historyMonths = emptyList()
+                    )
+                )
+            }
+        }
+    }
+
+    override fun observeSession(): Flow<UserSession> {
+        return dataStoreManager.userSessionFlow
+    }
+
+    override fun observeDarkThemePref(): Flow<Boolean?> {
+        return dataStoreManager.isDarkThemeFlow
+    }
+
+    override suspend fun setDarkThemePref(isDark: Boolean) {
+        dataStoreManager.setDarkTheme(isDark)
+    }
+
+    override suspend fun authenticateWithEmail(
+        email: String,
+        password: String,
+        isSignUp: Boolean,
+        name: String,
+        handle: String
+    ): Result<UserSession> {
+        delay(1200) // Simulate network latency to remote server
+        
+        if (password.length < 6) {
+            return Result.failure(Exception("Password must be at least 6 characters long."))
+        }
+        if (!email.contains("@") || !email.contains(".")) {
+            return Result.failure(Exception("Please enter a valid email address."))
+        }
+
+        val uid = "user_${Math.abs(email.hashCode())}"
+        val emailPrefix = email.substringBefore("@")
+        val cleanName = emailPrefix
+            .split(".", "_", "-")
+            .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
+            .ifEmpty { "Predictor ${uid.takeLast(4)}" }
+
+        val finalName = if (isSignUp) name.ifEmpty { cleanName } else cleanName
+        val finalHandle = if (isSignUp) {
+            val h = if (handle.startsWith("@")) handle else "@$handle"
+            if (h == "@") "@$emailPrefix" else h
+        } else {
+            "@$emailPrefix"
+        }
+
+        val profile = UserProfile(
+            name = finalName,
+            handle = finalHandle.ifEmpty { "@user" },
+            accuracy = 75,
+            historyValues = listOf(60, 65, 70, 75, 75),
+            historyMonths = listOf("Apr", "May", "Jun", "Jul", "Today")
+        )
+
+        // Sync with local Room database (SSOT)
+        val userEntity = UserEntity.fromDomain(uid, email, profile)
+        sigmoidDao.insertUser(userEntity)
+
+        // Persist to DataStore session (client preference/session)
+        val session = UserSession(
+            uid = uid,
+            email = email,
+            name = finalName,
+            handle = finalHandle,
+            avatar = userEntity.avatar,
+            accuracy = 75,
+            isLoggedIn = true
+        )
+        dataStoreManager.saveSession(session)
+
+        return Result.success(session)
+    }
+
+    override suspend fun authenticateWithGoogle(
+        idToken: String,
+        email: String,
+        name: String
+    ): Result<UserSession> {
+        delay(1500) // Simulate Google OAuth latency
+        
+        if (idToken.isEmpty()) {
+            return Result.failure(Exception("Google Sign-In failed: Invalid ID token."))
+        }
+
+        val uid = "google_${Math.abs(idToken.hashCode())}"
+        val profile = UserProfile(
+            name = name,
+            handle = "@${name.lowercase().replace(" ", "_")}",
+            accuracy = 80,
+            historyValues = listOf(70, 72, 75, 78, 80),
+            historyMonths = listOf("Apr", "May", "Jun", "Jul", "Today")
+        )
+
+        // Sync with Room Local Cache (SSOT)
+        val userEntity = UserEntity.fromDomain(uid, email, profile)
+        sigmoidDao.insertUser(userEntity)
+
+        // Sync with DataStore Session
+        val session = UserSession(
+            uid = uid,
+            email = email,
+            name = name,
+            handle = profile.handle,
+            avatar = userEntity.avatar,
+            accuracy = 80,
+            isLoggedIn = true
+        )
+        dataStoreManager.saveSession(session)
+
+        return Result.success(session)
+    }
+
+    override suspend fun logout() {
+        dataStoreManager.clearSession()
+    }
+
+    override suspend fun updateProfile(uid: String, name: String, handle: String) {
+        val currentSession = dataStoreManager.userSessionFlow.first()
+        if (currentSession.uid == uid) {
+            val updatedProfile = UserProfile(
+                name = name,
+                handle = if (handle.startsWith("@")) handle else "@$handle",
+                accuracy = currentSession.accuracy,
+                historyValues = listOf(55, 62, 58, 72, currentSession.accuracy),
                 historyMonths = listOf("Apr", "May", "Jun", "Jul", "Today")
             )
-        )
+            
+            // Sync with Room Local Cache
+            val userEntity = UserEntity.fromDomain(uid, currentSession.email, updatedProfile)
+            sigmoidDao.insertUser(userEntity)
+
+            // Sync with DataStore
+            dataStoreManager.saveSession(
+                currentSession.copy(
+                    name = name,
+                    handle = updatedProfile.handle,
+                    avatar = userEntity.avatar
+                )
+            )
+        }
     }
 
     override suspend fun insertMarket(market: Market) {

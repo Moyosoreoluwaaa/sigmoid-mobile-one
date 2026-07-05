@@ -18,4 +18,7 @@ object SubmissionStatusRoute
 object AllPredictionsRoute
 
 @Serializable
+object AuthRoute
+
+@Serializable
 data class MarketDetailRoute(val marketId: Int)
