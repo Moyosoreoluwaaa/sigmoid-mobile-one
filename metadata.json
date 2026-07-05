@@ -1,0 +1,6 @@
+{
+  "name": "Sigmoid",
+  "description": "Sigmoid is a clean architecture prediction markets platform and forecast tracking engine with continuous voting metrics and submission workflow stages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
